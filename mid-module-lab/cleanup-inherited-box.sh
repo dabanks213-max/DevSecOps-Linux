@@ -13,7 +13,8 @@ rm -f /etc/systemd/system/sys-telemetry.service
 systemctl daemon-reload
 
 # Issue 1: remove the hidden UID-0 account
-userdel backupsvc 2>/dev/null || true
+# -f is required: UID 0 is "in use" by every root process, so plain userdel refuses
+userdel -f backupsvc 2>/dev/null || true
 
 # Issue 2: remove the over-broad sudoers rule
 rm -f /etc/sudoers.d/twong-admin

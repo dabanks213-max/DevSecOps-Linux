@@ -47,7 +47,13 @@ See [`labs/`](./labs). Highlights — scripts I wrote and debugged on a RHEL VM:
 - **`conf-backup.sh`** — `find` + `tar` config backup, cron-ready (learned the hard way: `set -e` + `2>/dev/null` = *silent death*; make dirs first; compute the date once)
 - **`auth-watch.sh`** — SSH brute-force detector (`grep | sort | uniq -c | sort -rn`) — and *why* you sort **before** `uniq -c`
 
-Plus the **"Inherited Box"** investigation lab: finding a hidden UID-0 account, a NOPASSWD sudoers rule, a SUID shell, a malicious systemd persistence service, an insecure repo, and world-writable files.
+Plus the **"Inherited Box"** investigation lab: see the mid-module lab section below.
+
+---
+
+## 🕵️ Mid-module lab
+
+**"The Inherited Box"** (Lessons 2.1–2.5): I take over a server from an admin who left and investigate it as possibly compromised. **Found and fixed 8/8 planted issues**: a hidden UID-0 backdoor account, a passwordless sudo rule, a SUID-root copy of bash (proved with `euid=0`), a world-writable root script and config, a shared folder missing its sticky bit, an unsigned package repo, and a disguised root persistence service. Each fix is verified with the command that found it. See [`mid-module-lab/RESULTS.md`](./mid-module-lab/RESULTS.md).
 
 ---
 
