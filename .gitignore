@@ -1,0 +1,21 @@
+# Never commit secrets
+.env
+.env.*
+*.pem
+*.key
+*_rsa
+*_ed25519
+credentials
+secrets.*
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Lab artifacts you don't want tracked
+*.tar.gz
+*.tar.bz2
+*.log
+backup/

@@ -1,0 +1,123 @@
+RHCSA Practice Mock #1 — ANSWER KEY
+===================================
+Check your work against these. There's often more than one correct way;
+what matters is the END STATE (and that it survives a reboot).
+
+-------------------------------------------------------------------------------
+1. REPOSITORIES
+-------------------------------------------------------------------------------
+   dnf repolist                       # confirm BaseOS + AppStream are enabled
+   # If you needed to add them (lab repo URLs), a .repo file in
+   # /etc/yum.repos.d/ with baseurl=, enabled=1, gpgcheck=1 (and gpgkey=) is the way.
+
+-------------------------------------------------------------------------------
+2. USERS AND GROUPS
+-------------------------------------------------------------------------------
+   groupadd devteam
+   useradd -G devteam ravi
+   useradd -G devteam sofia
+   useradd -s /sbin/nologin svc_bot          # no interactive shell
+   echo flamingo | passwd --stdin ravi
+   echo flamingo | passwd --stdin sofia
+   echo flamingo | passwd --stdin svc_bot
+   # Verify: id ravi (should show devteam), getent passwd svc_bot (shell=/sbin/nologin)
+
+-------------------------------------------------------------------------------
+3. USER WITH A SPECIFIC UID
+-------------------------------------------------------------------------------
+   useradd -u 4201 archer
+   echo flamingo | passwd --stdin archer
+   # Verify: id archer   -> uid=4201
+
+-------------------------------------------------------------------------------
+4. COLLABORATIVE DIRECTORY  (SGID — Lesson 2.2)
+-------------------------------------------------------------------------------
+   mkdir /srv/devshare
+   chgrp devteam /srv/devshare
+   chmod 2770 /srv/devshare          # 2 = setgid; 770 = rwx group, nothing for others
+   # Verify: ls -ld /srv/devshare    -> drwxrws--- ... devteam
+   # The 's' in the group field is the setgid bit; new files inherit devteam.
+
+-------------------------------------------------------------------------------
+5. FIND AND COPY FILES
+-------------------------------------------------------------------------------
+   mkdir -p /root/sofia-files
+   find / -user sofia -type f -exec cp {} /root/sofia-files/ \; 2>/dev/null
+   # -user sofia = owned by sofia; 2>/dev/null hides permission-denied noise.
+
+-------------------------------------------------------------------------------
+6. SEARCH TEXT
+-------------------------------------------------------------------------------
+   grep secure /usr/share/dict/words > /root/secure.txt
+   # grep preserves original order by default. Redirect > writes the file.
+
+-------------------------------------------------------------------------------
+7. WEB SERVER + SELINUX + FIREWALL
+-------------------------------------------------------------------------------
+   dnf install -y httpd
+   echo "module 2 complete" > /var/www/html/check.html
+
+   # Tell httpd to listen on 8088 (add a Listen line):
+   #   edit /etc/httpd/conf/httpd.conf  ->  Listen 8088
+   # (or drop a file in /etc/httpd/conf.d/ with: Listen 8088)
+
+   # SELINUX: allow httpd to bind port 8088
+   semanage port -a -t http_port_t -p tcp 8088
+   #   (if semanage is missing: dnf install -y policycoreutils-python-utils)
+
+   # FIREWALL: open 8088
+   firewall-cmd --permanent --add-port=8088/tcp
+   firewall-cmd --reload
+
+   systemctl enable --now httpd
+   # (file created in place, so its SELinux label is already httpd_sys_content_t)
+
+   # Verify:
+   curl http://localhost:8088/check.html      # -> module 2 complete
+   curl -I http://localhost:8088/check.html   # -> HTTP/1.1 200 OK
+   # If httpd fails to start, check: journalctl -xeu httpd  and  ss -tulpn | grep 8088
+
+-------------------------------------------------------------------------------
+8. PERSISTENT JOURNAL  (Lesson 2.9)
+-------------------------------------------------------------------------------
+   mkdir -p /var/log/journal
+   systemd-tmpfiles --create --prefix /var/log/journal   # correct perms (root:systemd-journal, setgid)
+   systemctl restart systemd-journald
+   # Verify AFTER the final reboot: journalctl --list-boots shows boot -1.
+
+-------------------------------------------------------------------------------
+9. TIME
+-------------------------------------------------------------------------------
+   systemctl is-active chronyd        # active
+   chronyc tracking                   # shows sync/offset
+   timedatectl set-timezone America/New_York
+   # Verify: timedatectl -> Time zone: America/New_York
+
+-------------------------------------------------------------------------------
+10. LVM: CREATE, MOUNT, GROW  (Lesson 2.7)
+-------------------------------------------------------------------------------
+   lsblk                              # identify the spare disk, e.g. /dev/sdb
+   pvcreate /dev/sdb
+   vgcreate datavg /dev/sdb
+   lvcreate -L 400M -n datalv datavg
+   mkfs.xfs /dev/datavg/datalv
+   mkdir /mnt/data
+   blkid /dev/datavg/datalv           # copy the UUID
+
+   # Add to /etc/fstab (use YOUR uuid):
+   #   UUID=<uuid>  /mnt/data  xfs  defaults  0 0
+   systemctl daemon-reload
+   mount -a                           # TEST fstab before trusting it
+   findmnt /mnt/data                  # confirm mounted
+
+   # Grow it:
+   lvextend -L 600M /dev/datavg/datalv
+   xfs_growfs /mnt/data               # online grow, no unmount
+   df -h /mnt/data                    # ~600MB, still mounted
+
+-------------------------------------------------------------------------------
+FINISH
+-------------------------------------------------------------------------------
+   reboot
+   # After reboot, re-run the verify commands above. A task only counts if it
+   # survived the reboot. That mirrors how the real EX200 is graded.

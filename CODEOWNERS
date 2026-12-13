@@ -1,0 +1,9 @@
+# CODEOWNERS — maps paths to required reviewers (separation of duties).
+# Solo, I own everything — the file demonstrates the control; enforcement
+# ("Require review from Code Owners") is left OFF while there's no second reviewer.
+
+*  @dabanks213-max
+
+# On a team you'd scope by expertise, e.g.:
+# /labs/scripts/   @platform-team
+# /.github/        @security-team

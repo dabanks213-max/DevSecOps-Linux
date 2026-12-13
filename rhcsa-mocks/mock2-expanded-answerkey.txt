@@ -1,0 +1,117 @@
+RHCSA Practice Mock #2 — ANSWER KEY
+===================================
+End state matters, and it must survive a reboot. There's often more than one right way.
+
+1. REPOSITORIES
+   dnf repolist          # confirm BaseOS + AppStream enabled
+
+2. USERS AND GROUPS
+   groupadd ops
+   useradd -G ops nadia
+   useradd -G ops priya
+   useradd -s /sbin/nologin daemon_svc
+   for u in nadia priya daemon_svc; do echo flamingo | passwd --stdin $u; done
+   # verify: id nadia ; getent passwd daemon_svc  (shell /sbin/nologin)
+
+3. USER WITH UID
+   useradd -u 5500 malik
+   echo flamingo | passwd --stdin malik          # id malik -> uid=5500
+
+4. COLLABORATIVE DIRECTORY (SGID)
+   mkdir /srv/opsshare
+   chgrp ops /srv/opsshare
+   chmod 2770 /srv/opsshare
+   # ls -ld /srv/opsshare -> drwxrws--- ... ops
+
+5. FIND AND COPY
+   mkdir -p /root/priya-files
+   find / -user priya -type f -exec cp {} /root/priya-files/ \; 2>/dev/null
+
+6. SEARCH TEXT
+   grep network /usr/share/dict/words > /root/network.txt
+
+7. ARCHIVE
+   mkdir -p /backup
+   tar czf /backup/sysconfig.tar.gz /etc/sysconfig
+   # verify: tar tzf /backup/sysconfig.tar.gz | head
+
+8. LINKS
+   ln -s /var/log /root/logs                      # symbolic link
+   echo "hello" > /root/original.txt
+   ln /root/original.txt /root/hardcopy.txt        # hard link
+   # verify: ls -l /root/logs            -> logs -> /var/log
+   #         ls -li /root/original.txt /root/hardcopy.txt   -> SAME inode number
+
+9. SCHEDULED TASK (as nadia)
+   crontab -u nadia -e        # add this line:
+   #   */5 * * * * logger -t ops_report "report run"
+   crontab -u nadia -l        # verify
+   systemctl enable --now crond   # make sure the daemon runs!
+   # watch: journalctl -t ops_report -f   (fires at minutes 0,5,10,...)
+
+10. WEB SERVER + SELINUX + FIREWALL
+    dnf install -y httpd policycoreutils-python-utils
+    echo "mock2 ok" > /var/www/html/status.html
+    echo "Listen 9090" >> /etc/httpd/conf/httpd.conf      # or a file in conf.d/
+    semanage port -a -t http_port_t -p tcp 9090           # SELinux port label
+    firewall-cmd --permanent --add-port=9090/tcp
+    firewall-cmd --reload
+    systemctl enable --now httpd
+    systemctl restart httpd                               # pick up the Listen change
+    curl http://localhost:9090/status.html                # -> mock2 ok
+    # if it fails: journalctl -xeu httpd ; ss -tulpn | grep 9090
+
+11. PERSISTENT JOURNAL
+    mkdir -p /var/log/journal
+    systemd-tmpfiles --create --prefix /var/log/journal
+    systemctl restart systemd-journald
+    # verify AFTER reboot: journalctl --list-boots shows -1
+
+12. TIME
+    timedatectl set-timezone America/Chicago
+    systemctl is-active chronyd ; chronyc tracking
+    # verify: timedatectl -> Time zone: America/Chicago
+
+13. LVM
+    lsblk                                  # pick a spare disk, e.g. /dev/sdb (wipefs -a if dirty)
+    pvcreate /dev/sdb
+    vgcreate opsvg /dev/sdb
+    lvcreate -L 300M -n opslv opsvg        # -L length, -n name
+    mkfs.xfs /dev/opsvg/opslv
+    mkdir /mnt/ops
+    blkid /dev/opsvg/opslv                 # UUID for fstab
+    # fstab:  UUID=<uuid>  /mnt/ops  xfs  defaults  0 0
+    systemctl daemon-reload ; mount -a ; findmnt /mnt/ops
+    lvextend -L 500M /dev/opsvg/opslv      # grow the LV
+    xfs_growfs /mnt/ops                    # grow the fs (online)
+    df -h /mnt/ops                         # ~500M
+
+14. PARTITION + SWAP
+    lsblk                                  # pick a spare disk, e.g. /dev/sdc
+    parted /dev/sdc mklabel gpt
+    parted /dev/sdc mkpart flex   xfs        1MiB   513MiB     # ~512M for ext4
+    parted /dev/sdc mkpart swappart linux-swap 513MiB 1025MiB # ~512M for swap
+    partprobe /dev/sdc ; lsblk             # sdc1, sdc2 appear
+
+    mkfs.ext4 /dev/sdc1
+    mkdir /mnt/flex
+    blkid /dev/sdc1                        # UUID
+    # fstab:  UUID=<uuid>  /mnt/flex  ext4  defaults  0 0
+    systemctl daemon-reload ; mount -a ; findmnt /mnt/flex
+
+    mkswap /dev/sdc2
+    swapon /dev/sdc2
+    blkid /dev/sdc2                        # SWAP UUID
+    # fstab:  UUID=<swap-uuid>  none  swap  defaults  0 0
+    swapon --show                         # new swap listed alongside existing (untouched)
+
+15. OPTIONAL — ROOT PASSWORD RECOVERY (GRUB rd.break)
+    - At the GRUB menu press 'e', add  rd.break  to the linux line, Ctrl-x to boot.
+    - mount -o remount,rw /sysroot
+    - chroot /sysroot
+    - passwd root          (set to flamingo)
+    - touch /.autorelabel  (critical — SELinux relabel, or you're locked out)
+    - exit ; exit          (relabels and reboots)
+
+FINISH
+   reboot ; then re-run the verify commands. A task counts only if it survived.

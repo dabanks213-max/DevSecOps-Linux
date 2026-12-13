@@ -1,0 +1,112 @@
+RHCSA Practice Mock #2 — Expanded (RHEL 10)
+============================================
+Scope: Module 2 (Linux) + Gap G1 (scheduling) + G2 (find/tar/links/redirect) + G3 (parted/swap).
+Time: 2 hours. Tasks: 14 (+1 optional).
+Target exam: RHEL 10 (EX200).
+
+CONDITIONS: closed-book; use notes/command reference ONLY when stuck.
+
+RULES
+  - All changes MUST survive a reboot. Reboot at the end and verify.
+  - Work from the VM console (SSH optional).
+  - If a task stalls, move on and come back.
+  - Default password for any new user: flamingo
+  - Snapshot the VM before starting so you can roll back.
+
+ENVIRONMENT
+  - One RHEL 10 VM (servera).
+  - For storage tasks you need spare disks (lsblk). If a spare disk has old
+    partitions from a previous lab, wipe it first:  wipefs -a /dev/sdX
+  - If /usr/share/dict/words is missing:  dnf install -y words
+
+-------------------------------------------------------------------------------
+TASKS
+-------------------------------------------------------------------------------
+
+1. REPOSITORIES
+   Confirm BaseOS and AppStream are configured as working default repos (dnf repolist).
+
+2. USERS AND GROUPS
+   - Create group ops.
+   - Create users nadia and priya, both members of ops.
+   - Create user daemon_svc with NO interactive login shell, NOT in ops.
+   - All passwords: flamingo.
+
+3. USER WITH A SPECIFIC UID
+   Create user malik with UID 5500, password flamingo.
+
+4. COLLABORATIVE DIRECTORY
+   Create /srv/opsshare so that:
+   - Group owner is ops.
+   - ops members can read/write/enter; others have no access.
+   - New files inside inherit ops as their group.
+
+5. FIND AND COPY
+   Find all regular files owned by user priya and copy them to /root/priya-files/.
+
+6. SEARCH TEXT
+   Save all lines in /usr/share/dict/words containing "network" (original order)
+   to /root/network.txt.
+
+7. ARCHIVE
+   Create a gzip-compressed tar archive of /etc/sysconfig named
+   /backup/sysconfig.tar.gz.
+
+8. LINKS
+   - Create a SYMBOLIC link /root/logs that points to /var/log.
+   - Create a file /root/original.txt, then a HARD link /root/hardcopy.txt to it.
+   - Be ready to show they're a symlink and a same-inode hard link respectively.
+
+9. SCHEDULED TASK
+   As user nadia, schedule the command  logger -t ops_report "report run"
+   to run every 5 minutes.
+
+10. WEB SERVER + SELINUX + FIREWALL
+    Set up httpd on port 9090:
+    - Create /var/www/html/status.html containing: mock2 ok
+    - httpd starts at boot.
+    - Port 9090 is open in the firewall.
+    - SELinux allows httpd to bind 9090.
+    - curl http://localhost:9090/status.html returns the text.
+
+11. PERSISTENT JOURNAL
+    Make the systemd journal persistent across reboots (correct perms).
+
+12. TIME
+    - Set the system timezone to America/Chicago.
+    - Confirm chronyd is active and synchronized.
+
+13. LVM
+    On a spare disk:
+    - Create volume group opsvg.
+    - Create logical volume opslv of 300MB, formatted xfs.
+    - Mount it persistently at /mnt/ops BY UUID.
+    - Then grow opslv to 500MB and grow the filesystem online.
+
+14. PARTITION + SWAP
+    On a spare disk (GPT):
+    - Create a 512MB partition, format ext4, mount persistently at /mnt/flex BY UUID.
+    - Create a second 512MB partition as swap, activate it, and persist it in fstab,
+      WITHOUT disturbing existing swap.
+
+-------------------------------------------------------------------------------
+15. OPTIONAL — ROOT PASSWORD RECOVERY (needs console + reboot; do it LAST)
+-------------------------------------------------------------------------------
+    Practice resetting the root password via the GRUB rd.break method.
+    Set it to: flamingo. (Only do this if you're comfortable; it requires the
+    console and interrupting boot. Know your current root password first.)
+
+-------------------------------------------------------------------------------
+FINISH
+-------------------------------------------------------------------------------
+   Reboot. After it comes back, verify EVERY task survived:
+     - users/group, daemon_svc has no login shell, malik UID 5500
+     - /srv/opsshare has setgid + group ops
+     - /root/priya-files, /root/network.txt exist with content
+     - /root/logs -> /var/log (symlink); /root/hardcopy.txt shares original's inode
+     - crontab -u nadia -l shows the */5 job (journalctl -t ops_report to see it fire)
+     - curl http://localhost:9090/status.html works
+     - journalctl --list-boots shows a previous boot (journal persisted)
+     - timedatectl shows America/Chicago
+     - df -h /mnt/ops (~500MB) and /mnt/flex mounted; swapon --show lists new swap
+   A task counts ONLY if it survived the reboot. Score yourself out of 14.

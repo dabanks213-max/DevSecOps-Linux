@@ -1,0 +1,174 @@
+RHCSA Practice Mock #3 — FULL 21-TASK EXAM (RHEL 10)
+=====================================================
+Scope: the complete curriculum — Module 2 (Linux 2.1–2.10) + Gap Sprint G1–G6.
+Time: 3 hours. Tasks: 21. Target exam: RHEL 10 (EX200). Flatpak path (never containers).
+
+CONDITIONS: closed-book. Use your notes / command-reference doc ONLY when you're
+genuinely stuck. (Next mock we tighten to man/info/--help only.)
+
+RULES
+  - Every change MUST survive a reboot. Reboot at the end and verify.
+  - Work from the VM consoles (SSH optional, but task 1 and SSH tasks want the console).
+  - If a task stalls, move on and come back. Partial credit is real credit.
+  - Default password for any new user: flamingo
+  - SNAPSHOT all VMs before starting so you can roll back.
+
+ENVIRONMENT
+  - node1 = servera.rhcsa.home (192.168.70.10) — tasks 1–14
+  - node2 (192.168.70.20) — tasks 15–21
+  - repo.rhcsa.home (192.168.70.5) — serves BaseOS/AppStream, NFS homes, NTP. Keep it UP.
+  - Disks:
+      * node1: one spare disk (sdb/vdb) — not needed this mock.
+      * node2: the 2GB spare (sdb/vdb) for task 15; the existing datavg/datalv (from prep)
+        for task 16. For task 17 (partition + swap), add ONE more small spare disk
+        (1–2GB) in your hypervisor before you start, or reuse the 2GB after task 15.
+  - If a spare disk has old partitions from a previous lab:  wipefs -a /dev/sdX
+  - If /usr/share/dict/words is missing:  dnf install -y words
+
+===============================================================================
+NODE1  (servera.rhcsa.home)  —  TASKS 1–14
+===============================================================================
+
+1. NETWORKING
+   Make servera's network identity persistent:
+   - hostname: servera.rhcsa.home
+   - static IPv4: 192.168.70.10/24, gateway 192.168.70.1, DNS 192.168.70.5
+   - /etc/hosts entries for repo.rhcsa.home and node2.rhcsa.home
+   Verify the hostname and that you can resolve/ping repo by name.
+
+2. REPOSITORIES
+   Configure two working repos from the repo server (gpgcheck may be 0 for the lab):
+   - BaseOS     -> http://repo.rhcsa.home/repo/BaseOS/
+   - AppStream  -> http://repo.rhcsa.home/repo/AppStream/
+   Verify with: dnf repolist   (both enabled)
+
+3. USERS AND GROUPS
+   - Create group engineering.
+   - Create users liam and maya, both members of engineering.
+   - Create user svc_metrics with NO interactive login shell, NOT in engineering.
+   - All passwords: flamingo.
+
+4. USER WITH UID + PASSWORD AGING
+   Create user noah with:
+   - UID 6400, password flamingo
+   - must change the password at FIRST login
+   - password maximum age 45 days, warning 10 days before expiry
+
+5. SUDO
+   Members of the engineering group may run ALL administrative commands via sudo
+   WITHOUT being prompted for a password.
+
+6. COLLABORATIVE DIRECTORY + ACL
+   Create /srv/engdata so that:
+   - group owner is engineering; members can read/write/enter; others have nothing
+   - new files inside inherit engineering as their group
+   - ADDITIONALLY, user svc_metrics (not in the group) can read and enter it, via an ACL.
+
+7. FIND AND COPY
+   Find all regular files owned by user liam anywhere on the system and copy them
+   into /root/liam-files/ (create it).
+
+8. ARCHIVE AND LINKS
+   - Create a bzip2-compressed tar archive of /etc/security named /backup/security.tar.bz2
+   - Create a SYMBOLIC link /root/ssh-config pointing to /etc/ssh/sshd_config
+   - Create a HARD link /root/hosts-hard to /etc/hosts
+   Be ready to show which is a symlink and which shares an inode.
+
+9. SCHEDULED TASK
+   As user maya, schedule the command  logger -t eng_health "alive"
+   to run every 3 minutes.
+
+10. WEB SERVER + SELINUX + FIREWALL
+    Set up httpd on port 8530 (not 80):
+    - /var/www/html/ok.html contains the text:  servera ok
+    - httpd starts at boot
+    - port 8530 open in the firewall
+    - SELinux allows httpd to bind 8530
+    - curl http://localhost:8530/ok.html returns the text
+
+11. SELINUX CONTEXT (the mv gotcha)
+    Create a file /root/moved.html containing "context test", then MOVE it to
+    /var/www/html/moved.html. Fix its SELinux context so httpd could serve it
+    (type httpd_sys_content_t). Verify with:  ls -Z /var/www/html/moved.html
+
+12. PERSISTENT JOURNAL + TIME
+    - Make the systemd journal persistent across reboots (correct ownership/perms).
+    - Set the system timezone to America/Chicago.
+    - Ensure chronyd is active and synchronized FROM repo.rhcsa.home.
+
+13. TUNED
+    Set servera's tuning profile to throughput-performance and confirm it's active.
+
+14. NFS AUTOFS HOME DIRECTORY
+    The repo server exports home directories (repo.rhcsa.home:/home/netuser1 exists,
+    owner UID 3001). Configure autofs so that user netuser1's home is automatically
+    mounted at /remotehome/netuser1 when accessed. Use a WILDCARD map so any such
+    user works. Create the local account netuser1 (UID 3001) WITHOUT a local home
+    directory (autofs provides it). Verify: logging in / accessing the path mounts it.
+
+===============================================================================
+NODE2  (node2.rhcsa.home)  —  TASKS 15–21
+===============================================================================
+
+15. LVM: CREATE, MOUNT, GROW
+    On the 2GB spare disk:
+    - volume group appvg
+    - logical volume applv, 300MB, formatted xfs
+    - mount persistently at /mnt/app BY UUID
+    - then grow applv to 500MB and grow the filesystem online (no unmount)
+
+16. RESIZE AN EXISTING LOGICAL VOLUME
+    The existing LV datalv (VG datavg, mounted at /data, ext4) must be extended to
+    400MB and its filesystem grown. The data already in /data must be preserved.
+
+17. PARTITION + SWAP
+    On a spare disk (GPT label):
+    - a 400MB partition, formatted vfat, mounted persistently BY UUID at /mnt/flex
+    - a 300MB swap partition, activated and persisted in fstab, WITHOUT disturbing
+      any existing swap
+
+18. ACCESS CONTROL LISTS
+    Create /srv/reports/q4.txt (any content). Set ACLs so that:
+    - user liam has read+write
+    - group engineering has read
+    - everyone else has no access
+    - any NEW file created in /srv/reports automatically grants liam read+write
+      (default ACL)
+    (Users liam / group engineering may be local placeholders on node2 — create them
+     if absent so the ACLs resolve.)
+
+19. ACCOUNT EXPIRATION
+    Create user contractor (password flamingo) whose ACCOUNT automatically expires on
+    2027-01-31. Verify with chage -l.
+
+20. SSH HARDENING
+    Using a drop-in file under /etc/ssh/sshd_config.d/, configure sshd so that:
+    - root may NOT log in over SSH
+    - password authentication is disabled (key-based only)
+    Apply it and confirm the EFFECTIVE settings (not just the file).
+
+21. FLATPAK APPLICATION INSTALL  (RHEL 10 task-21 path)
+    Install a graphical application via Flatpak:
+    - add a Flatpak remote (Flathub if node2 has internet; otherwise the local
+      remote URL your lab provides)
+    - install org.gnome.Calculator as a SYSTEM install
+    - verify it appears in: flatpak list
+
+===============================================================================
+FINISH
+===============================================================================
+   Reboot BOTH nodes. After they come back, verify EVERY task survived. A task counts
+   only if it still holds after the reboot. Score yourself out of 21.
+
+   Quick verify checklist:
+     1  hostnamectl + ping repo        2  dnf repolist
+     3  id liam/maya, getent svc_metrics   4  chage -l noah, id noah
+     5  sudo -l as liam (no password)   6  ls -ld + getfacl /srv/engdata
+     7  ls /root/liam-files            8  ls -l /root/ssh-config, ls -li hosts-hard /etc/hosts
+     9  crontab -u maya -l             10 curl http://localhost:8530/ok.html
+     11 ls -Z /var/www/html/moved.html 12 journalctl --list-boots; timedatectl; chronyc sources
+     13 tuned-adm active               14 ls /remotehome/netuser1; mount | grep remotehome
+     15 df -h /mnt/app (~500M)         16 df -h /data (~400M, data intact)
+     17 findmnt /mnt/flex; swapon --show  18 getfacl /srv/reports/q4.txt
+     19 chage -l contractor            20 sshd -T | grep -E 'permitrootlogin|passwordauth'
+     21 flatpak list | grep Calculator

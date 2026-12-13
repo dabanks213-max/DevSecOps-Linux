@@ -1,0 +1,94 @@
+RHCSA Practice Mock #1 — Module 2 Scope (RHEL 10)
+=================================================
+Time: 90 minutes (half-length; full 21-task mock comes after the gap lessons).
+Tasks: 10.
+Target exam: RHEL 10 (EX200). Flatpak path, never containers.
+
+CONDITIONS FOR THIS MOCK: OPEN-BOOK.
+  You may use your notes and the command-reference doc. As you improve, re-run
+  this (and future mocks) under real exam conditions: man pages, info, and
+  --help only. No notes, no internet.
+
+RULES
+  - All changes MUST survive a reboot. Reboot at the end and verify your work.
+  - Work from the VM console on your RHEL 10 machine (servera).
+  - If a task stalls, move on and come back.
+  - Default password for any new user: flamingo
+
+ENVIRONMENT
+  - One RHEL 10 VM (your existing servera).
+  - For LVM tasks, use a spare disk — check with: lsblk  (likely /dev/sdb or /dev/vdb).
+    If you have no spare disk, add one in VirtualBox (Settings > Storage) before starting.
+  - Snapshot the VM before you begin, so you can roll back and re-attempt.
+
+-------------------------------------------------------------------------------
+TASKS
+-------------------------------------------------------------------------------
+
+1. REPOSITORIES
+   Confirm BaseOS and AppStream are configured as working default repositories.
+   Verify with: dnf repolist
+   (If your VM already has working repos from install, confirm and move on. If
+   not, configure them from your lab's repo URLs.)
+
+2. USERS AND GROUPS
+   - Create a group named devteam.
+   - Create users ravi and sofia, both members of devteam.
+   - Create user svc_bot that has NO interactive login shell and is NOT in devteam.
+   - All three users have the password flamingo.
+
+3. USER WITH A SPECIFIC UID
+   Create user archer with UID 4201 and password flamingo.
+
+4. COLLABORATIVE DIRECTORY
+   Create /srv/devshare so that:
+   - The group owner is devteam.
+   - Members of devteam can read, write, and enter it. Others have no access.
+   - New files created inside automatically get devteam as their group owner.
+
+5. FIND AND COPY FILES
+   Find all regular files on the system owned by user sofia and copy them to
+   /root/sofia-files/  (create the directory).
+
+6. SEARCH TEXT
+   Find all lines in /usr/share/dict/words that contain the string "secure" and
+   save them, in the original order, to /root/secure.txt.
+   (If the file is missing: dnf install -y words)
+
+7. WEB SERVER + SELINUX + FIREWALL
+   Set up httpd to serve on port 8088 (not 80). Then:
+   - Create /var/www/html/check.html containing the text: module 2 complete
+   - httpd starts at boot.
+   - Port 8088 is reachable through the firewall.
+   - SELinux allows httpd to bind port 8088.
+   - This command returns the text:  curl http://localhost:8088/check.html
+
+8. PERSISTENT JOURNAL
+   Make the systemd journal persistent across reboots, with the correct
+   directory ownership and permissions.
+
+9. TIME
+   - Confirm chronyd is active and the clock is synchronized.
+   - Set the system timezone to America/New_York.
+
+10. LVM: CREATE, MOUNT, GROW
+    On a spare disk:
+    - Create volume group datavg.
+    - Create logical volume datalv of 400MB, formatted xfs.
+    - Mount it persistently at /mnt/data, mounted BY UUID (not device name).
+    - Then grow datalv to 600MB and grow its filesystem online (no unmount).
+
+-------------------------------------------------------------------------------
+FINISH
+-------------------------------------------------------------------------------
+  Reboot the VM. After it comes back, verify EVERY task still holds:
+    - users/group exist, svc_bot has no login shell, archer's UID is 4201
+    - /srv/devshare has the setgid bit and correct group
+    - /root/sofia-files and /root/secure.txt exist with correct content
+    - curl http://localhost:8088/check.html works
+    - journalctl --list-boots shows a previous boot (persistence worked)
+    - timedatectl shows America/New_York
+    - df -h /mnt/data shows ~600MB mounted, and it survived the reboot
+  Anything that didn't survive the reboot is a real finding — fix it.
+
+  Score yourself: a task counts only if it works AFTER the reboot.

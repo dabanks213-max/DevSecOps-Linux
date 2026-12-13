@@ -1,0 +1,222 @@
+RHCSA Practice Mock #3 — ANSWER KEY (FULL 21-TASK)
+===================================================
+End state is what matters, and it must survive a reboot. There's often more than
+one right way. Commands shown as the simplest correct path.
+
+===============================================================================
+NODE1  (servera)
+===============================================================================
+
+1. NETWORKING
+   hostnamectl set-hostname servera.rhcsa.home
+   nmcli con show                                  # find the connection name, e.g. ens160
+   nmcli con mod <con> ipv4.addresses 192.168.70.10/24 ipv4.gateway 192.168.70.1 \
+                       ipv4.dns 192.168.70.5 ipv4.method manual
+   nmcli con up <con>
+   cat >> /etc/hosts << 'EOF'
+   192.168.70.5   repo.rhcsa.home repo
+   192.168.70.20  node2.rhcsa.home node2
+   EOF
+   # verify: hostname ; ping -c1 repo.rhcsa.home ; ip addr
+   # NOTE: method is 'manual', NOT 'static'. con up applies; ip addr = effective truth.
+
+2. REPOSITORIES
+   cat > /etc/yum.repos.d/lab.repo << 'EOF'
+   [baseos]
+   name=baseos
+   baseurl=http://repo.rhcsa.home/repo/BaseOS/
+   gpgcheck=0
+   enabled=1
+   [appstream]
+   name=appstream
+   baseurl=http://repo.rhcsa.home/repo/AppStream/
+   gpgcheck=0
+   enabled=1
+   EOF
+   dnf repolist        # both listed
+
+3. USERS AND GROUPS
+   groupadd engineering
+   useradd -G engineering liam
+   useradd -G engineering maya
+   useradd -s /sbin/nologin svc_metrics
+   for u in liam maya svc_metrics; do echo flamingo | passwd --stdin $u; done
+   # verify: id liam ; getent passwd svc_metrics  (shell /sbin/nologin)
+
+4. USER WITH UID + PASSWORD AGING
+   useradd -u 6400 noah
+   echo flamingo | passwd --stdin noah
+   chage -d 0 noah            # force change at next login
+   chage -M 45 -W 10 noah     # max age 45, warn 10
+   # verify: id noah ; chage -l noah
+
+5. SUDO
+   echo '%engineering ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/engineering
+   chmod 440 /etc/sudoers.d/engineering
+   visudo -cf /etc/sudoers.d/engineering     # syntax check
+   # verify: sudo -l -U liam
+
+6. COLLABORATIVE DIRECTORY + ACL
+   mkdir /srv/engdata
+   chgrp engineering /srv/engdata
+   chmod 2770 /srv/engdata                    # 2 = setgid
+   setfacl -m u:svc_metrics:rx /srv/engdata   # outside user: read + enter
+   # verify: ls -ld /srv/engdata (drwxrws---+)  ; getfacl /srv/engdata
+
+7. FIND AND COPY
+   mkdir -p /root/liam-files
+   find / -user liam -type f -exec cp {} /root/liam-files/ \; 2>/dev/null
+
+8. ARCHIVE AND LINKS
+   mkdir -p /backup
+   tar cjf /backup/security.tar.bz2 /etc/security      # j = bzip2
+   ln -s /etc/ssh/sshd_config /root/ssh-config          # symlink
+   ln /etc/hosts /root/hosts-hard                        # hard link (same fs)
+   # verify: tar tjf /backup/security.tar.bz2 | head
+   #         ls -l /root/ssh-config          -> ssh-config -> /etc/ssh/sshd_config
+   #         ls -li /etc/hosts /root/hosts-hard   -> SAME inode
+
+9. SCHEDULED TASK (as maya)
+   crontab -u maya -e       # add:
+   #   */3 * * * * logger -t eng_health "alive"
+   systemctl enable --now crond
+   # verify: crontab -u maya -l ; journalctl -t eng_health -f  (fires at :00,03,06,...)
+
+10. WEB SERVER + SELINUX + FIREWALL
+    dnf install -y httpd policycoreutils-python-utils
+    echo "servera ok" > /var/www/html/ok.html
+    echo "Listen 8530" >> /etc/httpd/conf/httpd.conf        # or a conf.d/ file
+    semanage port -a -t http_port_t -p tcp 8530             # Add Type Protocol port
+    firewall-cmd --permanent --add-port=8530/tcp
+    firewall-cmd --reload
+    systemctl enable --now httpd
+    systemctl restart httpd                                 # pick up the Listen change
+    curl http://localhost:8530/ok.html                      # -> servera ok
+    # if it fails: journalctl -xeu httpd ; ss -tulpn | grep 8530
+
+11. SELINUX CONTEXT
+    echo "context test" > /root/moved.html
+    mv /root/moved.html /var/www/html/moved.html            # mv KEEPS the old (home) label
+    restorecon -v /var/www/html/moved.html                  # relabel to the dir's default
+    ls -Z /var/www/html/moved.html                          # -> ...:httpd_sys_content_t:...
+    # (cp would have inherited the correct label; mv is the gotcha. Spell restorecon right.)
+
+12. PERSISTENT JOURNAL + TIME
+    mkdir -p /var/log/journal
+    systemd-tmpfiles --create --prefix /var/log/journal     # correct perms immediately
+    systemctl restart systemd-journald
+    timedatectl set-timezone America/Chicago
+    # chrony: point at repo
+    echo "server repo.rhcsa.home iburst" >> /etc/chrony.conf
+    systemctl enable --now chronyd
+    systemctl restart chronyd
+    # verify after reboot: journalctl --list-boots (shows -1) ; timedatectl ; chronyc sources
+
+13. TUNED
+    systemctl enable --now tuned
+    tuned-adm profile throughput-performance
+    tuned-adm active        # -> Current active profile: throughput-performance  (persists)
+
+14. NFS AUTOFS HOME DIRECTORY
+    dnf install -y autofs nfs-utils
+    # local account, NO local home (autofs provides it):
+    useradd -u 3001 -d /remotehome/netuser1 -M netuser1
+    echo flamingo | passwd --stdin netuser1
+    # master map: base dir -> map file
+    echo "/remotehome  /etc/auto.remotehome" > /etc/auto.master.d/remotehome.autofs
+    # wildcard indirect map: * = any key, & = substitute it
+    echo "*  -rw  repo.rhcsa.home:/home/&"   > /etc/auto.remotehome
+    systemctl enable --now autofs
+    # verify: ls /remotehome/netuser1  (triggers mount) ; mount | grep remotehome
+    # (master-map changes need autofs restart — it's cached. The map FILE is re-read live.)
+
+===============================================================================
+NODE2
+===============================================================================
+
+15. LVM: CREATE, MOUNT, GROW
+    lsblk                                   # find the 2GB spare, e.g. /dev/sdb (wipefs -a if dirty)
+    pvcreate /dev/sdb
+    vgcreate appvg /dev/sdb
+    lvcreate -L 300M -n applv appvg
+    mkfs.xfs /dev/appvg/applv
+    mkdir /mnt/app
+    blkid /dev/appvg/applv                  # copy the UUID
+    # fstab:  UUID=<uuid>  /mnt/app  xfs  defaults  0 0
+    systemctl daemon-reload ; mount -a ; findmnt /mnt/app
+    lvextend -L 500M /dev/appvg/applv
+    xfs_growfs /mnt/app                     # online grow
+    df -h /mnt/app                          # ~500M
+
+16. RESIZE AN EXISTING LOGICAL VOLUME
+    lvextend -L 400M /dev/datavg/datalv
+    resize2fs /dev/datavg/datalv            # ext4 -> resize2fs (NOT xfs_growfs)
+    df -h /data                             # ~400M, files still present
+    # (lvextend -r -L 400M ... would do both steps in one; resize2fs is the explicit way.)
+
+17. PARTITION + SWAP
+    lsblk                                   # the extra spare, e.g. /dev/sdc
+    parted /dev/sdc mklabel gpt
+    parted /dev/sdc mkpart flex    vfat       1MiB   401MiB
+    parted /dev/sdc mkpart swappart linux-swap 401MiB 701MiB
+    partprobe /dev/sdc ; lsblk              # sdc1, sdc2 appear
+    mkfs.vfat /dev/sdc1
+    mkdir /mnt/flex
+    blkid /dev/sdc1                         # UUID for /mnt/flex
+    # fstab:  UUID=<uuid>  /mnt/flex  vfat  defaults  0 0
+    systemctl daemon-reload ; mount -a ; findmnt /mnt/flex
+    mkswap /dev/sdc2
+    blkid /dev/sdc2                         # SWAP UUID
+    swapon /dev/sdc2
+    # fstab:  UUID=<swap-uuid>  none  swap  defaults  0 0   (or 'swap' as target)
+    swapon --show                           # new swap listed alongside the existing one
+
+18. ACCESS CONTROL LISTS
+    getent group engineering >/dev/null || groupadd engineering
+    id liam >/dev/null 2>&1 || useradd liam
+    mkdir -p /srv/reports
+    echo "q4 numbers" > /srv/reports/q4.txt
+    setfacl -m u:liam:rw /srv/reports/q4.txt
+    setfacl -m g:engineering:r /srv/reports/q4.txt
+    setfacl -m o::- /srv/reports/q4.txt                    # others: none
+    setfacl -m d:u:liam:rw /srv/reports                    # DEFAULT ACL on the dir
+    # verify: getfacl /srv/reports/q4.txt ; getfacl /srv/reports (shows default:)
+    # new files in /srv/reports now inherit liam:rw
+
+19. ACCOUNT EXPIRATION
+    useradd contractor
+    echo flamingo | passwd --stdin contractor
+    chage -E 2027-01-31 contractor
+    chage -l contractor        # Account expires: Jan 31, 2027
+    # (date form is YYYY-MM-DD; -E takes a DATE, not a day count.)
+
+20. SSH HARDENING
+    cat > /etc/ssh/sshd_config.d/99-hardening.conf << 'EOF'
+    PermitRootLogin no
+    PasswordAuthentication no
+    EOF
+    sshd -t                                 # syntax check BEFORE restarting
+    systemctl restart sshd
+    sshd -T | grep -Ei 'permitrootlogin|passwordauthentication'
+    #   -> permitrootlogin no / passwordauthentication no  (effective, drop-ins first-match-wins)
+
+21. FLATPAK APPLICATION INSTALL
+    dnf install -y flatpak
+    flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+    #   (no internet? use the local .flatpakrepo URL your lab provides)
+    flatpak install -y flathub org.gnome.Calculator     # system install (as root/sudo)
+    flatpak list | grep -i calculator                   # org.gnome.Calculator ... system
+    # (first install also pulls the GNOME runtime — slow once, fast after.)
+
+===============================================================================
+FINISH
+===============================================================================
+   reboot both nodes; re-run the verify checklist in the exam file. A task counts
+   only if it survived the reboot. Score /21.
+
+   Likely stumble points to watch (from your history):
+     - restorecon spelled correctly (task 11)
+     - semanage port -a -t http_port_t -p tcp 8530 (task 10)
+     - xfs_growfs (xfs, task 15) vs resize2fs (ext4, task 16) — don't cross them
+     - autofs master-map change needs a restart; map FILE is live (task 14)
+     - -E takes a DATE; method is 'manual' not 'static' (tasks 19, 1)
